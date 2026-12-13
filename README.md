@@ -2,7 +2,7 @@
 
 Proyecto de **Aplicaciones Distribuidas — segundo parcial (NRC 36882)**. Implementa el SRS `SRS-RCD-001, v1.1` con **Laravel, PostgreSQL y Docker**. Repositorio: [AlexanderToapanta/Reservas_Canchas_36882](https://github.com/AlexanderToapanta/Reservas_Canchas_36882).
 
-> **Estado local:** la base de Alexander está implementada: Laravel 12, esquema, seeders, JWT, Docker Compose y `docs/srs/requisitos_canchas.pdf`. Las pruebas de autenticación y datos pasan con SQLite en memoria. El arranque real de Docker/PostgreSQL queda por verificar en una sesión con acceso al motor de Docker. Reservas, administración e interfaz siguen asignadas a Carlos y Josué.
+> **Estado local:** base, reservas y parte administrativa/interfaz implementadas. La UI está en `/`; el catálogo y disponibilidad son públicos y las acciones de cliente/administración requieren JWT. Ejecuta `php artisan test` para las pruebas. Confirma Docker/PostgreSQL con `docker compose up` en un entorno con el motor disponible.
 
 ## Puesta en marcha de la base
 
@@ -15,7 +15,7 @@ docker compose exec app php artisan test
 
 La API queda en `http://localhost:8000/api`. Comprobar `GET /api/health` para aplicación y PostgreSQL. En desarrollo, `admin@demo.test`, `cliente@demo.test` y `cliente2@demo.test` usan la contraseña `Demo36882!`. La clave de aplicación y el secreto JWT de `.env.example` son **solo para la demostración local**: reemplazarlos antes de cualquier despliegue compartido. `.env` está ignorado por Git.
 
-Rutas implementadas ahora: `POST /api/register`, `POST /api/login`, `GET /api/me` (JWT), `GET /api/admin/ping` (JWT y rol administrador) y `GET /api/health`. Las rutas de canchas y reservas se incorporarán en las siguientes etapas. Ejemplo de login:
+Rutas implementadas ahora: `POST /api/register`, `POST /api/login`, `GET /api/me` (JWT), `GET /api/admin/ping` (JWT y rol administrador) y `GET /api/health`. La interfaz en `/` permite explorar, registrarse, iniciar sesión, consultar disponibilidad, reservar y administrar canchas/bloqueos. Rutas administrativas: `/api/admin/courts`, `/api/admin/courts/{id}/hours`, `/api/admin/courts/{id}/tariffs`, `/api/admin/courts/{id}/blocks` y `/api/admin/reports.csv`. Ejemplo de login:
 
 ```bash
 curl -X POST http://localhost:8000/api/login -H "Content-Type: application/json" -d '{"email":"cliente@demo.test","password":"Demo36882!"}'
@@ -200,3 +200,4 @@ Para demostrar concurrencia y rollback, agregar scripts o pruebas reproducibles 
 ```
 
 **Definición de terminado:** repositorio descargable y ejecutable por el docente, pruebas de los cinco temas reproducibles, datos de demo listos, README actualizado con comandos reales y documento de Moodle con enlace al repositorio.
+
