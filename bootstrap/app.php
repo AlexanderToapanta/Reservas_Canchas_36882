@@ -4,6 +4,7 @@ use App\Exceptions\DomainException;
 use App\Exceptions\InvalidCredentialsException;
 use App\Http\Middleware\AuthenticateJwt;
 use App\Http\Middleware\RequireRole;
+use App\Http\Middleware\LogRequestContext;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(LogRequestContext::class);
         $middleware->alias(['jwt' => AuthenticateJwt::class, 'role' => RequireRole::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

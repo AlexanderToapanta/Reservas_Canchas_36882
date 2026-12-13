@@ -77,4 +77,16 @@ class ReservationController extends Controller
             'data' => $reservation,
         ]);
     }
+
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'starts_at' => ['required', 'date'],
+            'ends_at' => ['required', 'date', 'after:starts_at'],
+        ]);
+        $reservation = $this->reservationService->rescheduleReservation(
+            $request->user(), $id, $validated['starts_at'], $validated['ends_at']
+        );
+        return response()->json(['data' => $reservation]);
+    }
 }

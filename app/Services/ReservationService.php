@@ -189,6 +189,18 @@ class ReservationService
                     throw new BookingLimitException("No puedes tener más de {$maxFuture} reservas futuras activas.");
                 }
 
+                $dayStartUtc = $startsAtLocal->startOfDay()->utc();
+                $dayEndUtc = $startsAtLocal->endOfDay()->utc();
+                $sameDayCount = Reservation::where('user_id', $user->id)
+                    ->where('court_id', $court->id)
+                    ->where('status', Reservation::STATUS_CONFIRMED)
+                    ->where('starts_at', '>=', $dayStartUtc)
+                    ->where('starts_at', '<=', $dayEndUtc)
+                    ->count();
+                if ($sameDayCount >= 2) {
+                    throw new BookingLimitException('Solo puedes tener 2 reservas por día en la misma cancha.');
+                }
+
                 // Re-comprobar solapes con otras reservas confirmadas dentro de la transacción
                 $hasReservationOverlap = Reservation::where('court_id', $court->id)
                     ->where('status', Reservation::STATUS_CONFIRMED)
@@ -324,6 +336,65 @@ class ReservationService
             'user_id' => $user->id,
         ]);
 
+        return $reservation;
+    }
+
+    /** Reprograma una reserva propia manteniendo validaciones, transacción y auditoría. */
+    public function rescheduleReservation(User $user, int $reservationId, string $startsAtInput, string $endsAtInput): Reservation
+    {
+        $startsAtUtc = CarbonImmutable::parse($startsAtInput)->utc();
+        $endsAtUtc = CarbonImmutable::parse($endsAtInput)->utc();
+        $nowUtc = CarbonImmutable::now('UTC');
+        $this->validateTimeWindowRules($startsAtUtc, $endsAtUtc, $nowUtc);
+
+        $reservation = DB::transaction(function () use ($user, $reservationId, $startsAtUtc, $endsAtUtc, $nowUtc) {
+            $reservation = Reservation::with(['court.venue'])->whereKey($reservationId)->lockForUpdate()->firstOrFail();
+            if ((int) $reservation->user_id !== (int) $user->id) {
+                throw new ReservationOwnershipException();
+            }
+            if ($reservation->status !== Reservation::STATUS_CONFIRMED) {
+                throw new InvalidReservationRuleException('Solo puedes editar una reserva confirmada.');
+            }
+            $deadlineHours = (int) config('reservations.cancellation_deadline_hours', 2);
+            if ($nowUtc->gt($reservation->starts_at->subHours($deadlineHours))) {
+                throw new CancellationDeadlineException("Solo puedes editar hasta {$deadlineHours} horas antes del inicio.");
+            }
+
+            $court = Court::with('venue')->whereKey($reservation->court_id)->lockForUpdate()->firstOrFail();
+            $timezone = $court->venue->timezone ?? 'America/Guayaquil';
+            $startLocal = $startsAtUtc->setTimezone($timezone);
+            $endLocal = $endsAtUtc->setTimezone($timezone);
+            $this->validateOperatingHours($court, $startLocal, $endLocal);
+
+            $sameDayStart = $startLocal->startOfDay()->utc();
+            $sameDayEnd = $startLocal->endOfDay()->utc();
+            $sameDayCount = Reservation::where('user_id', $user->id)->where('court_id', $court->id)
+                ->where('status', Reservation::STATUS_CONFIRMED)->where('id', '!=', $reservation->id)
+                ->where('starts_at', '>=', $sameDayStart)->where('starts_at', '<=', $sameDayEnd)->count();
+            if ($sameDayCount >= 2) {
+                throw new BookingLimitException('Solo puedes tener 2 reservas por día en la misma cancha.');
+            }
+
+            $overlap = Reservation::where('court_id', $court->id)->where('status', Reservation::STATUS_CONFIRMED)
+                ->where('id', '!=', $reservation->id)->where('starts_at', '<', $endsAtUtc)->where('ends_at', '>', $startsAtUtc)->exists();
+            $blocked = CourtBlock::where('court_id', $court->id)->where('starts_at', '<', $endsAtUtc)->where('ends_at', '>', $startsAtUtc)->exists();
+            if ($overlap || $blocked) {
+                throw new SlotUnavailableException('El nuevo horario no está disponible.');
+            }
+
+            $tariff = $this->resolveTariff($court, $startLocal->toDateString());
+            if (!$tariff) {
+                throw new InvalidReservationRuleException('La cancha no tiene una tarifa vigente para esa fecha.');
+            }
+            $price = round((float) $tariff->price_per_hour * ($startsAtUtc->diffInMinutes($endsAtUtc) / 60), 2);
+            $oldStart = $reservation->starts_at->toIso8601String();
+            $reservation->update(['starts_at' => $startsAtUtc, 'ends_at' => $endsAtUtc, 'price_snapshot' => $price]);
+            Notification::create(['user_id' => $user->id, 'reservation_id' => $reservation->id, 'message' => "El horario de tu reserva {$reservation->code} fue actualizado."]);
+            AuditEvent::create(['actor_id' => $user->id, 'action' => 'reservation.rescheduled', 'entity_type' => 'reservation', 'entity_id' => $reservation->id, 'result' => 'success', 'context' => ['previous_starts_at' => $oldStart, 'starts_at' => $startsAtUtc->toIso8601String(), 'ends_at' => $endsAtUtc->toIso8601String()]]);
+            return $reservation->fresh(['court.venue']);
+        });
+
+        Log::info('reservation.rescheduled', ['reservation_id' => $reservation->id, 'user_id' => $user->id]);
         return $reservation;
     }
 

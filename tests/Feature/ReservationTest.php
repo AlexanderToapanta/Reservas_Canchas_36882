@@ -94,6 +94,44 @@ class ReservationTest extends TestCase
         );
     }
 
+    public function test_client_can_make_only_two_reservations_per_court_per_local_day(): void
+    {
+        $token = $this->loginAs('cliente@demo.test');
+        $client = User::where('email', 'cliente@demo.test')->firstOrFail();
+        Reservation::where('user_id', $client->id)->delete();
+        [$court, $startsLocal] = $this->nextAvailableSlot();
+        foreach ([10, 11] as $hour) {
+            $start = $startsLocal->setTime($hour, 0);
+            $this->withToken($token)->postJson('/api/reservations', [
+                'court_id' => $court->id, 'starts_at' => $start->utc()->toIso8601String(),
+                'ends_at' => $start->addHour()->utc()->toIso8601String(),
+            ])->assertCreated();
+        }
+        $third = $startsLocal->setTime(12, 0);
+        $this->withToken($token)->postJson('/api/reservations', [
+            'court_id' => $court->id, 'starts_at' => $third->utc()->toIso8601String(),
+            'ends_at' => $third->addHour()->utc()->toIso8601String(),
+        ])->assertStatus(409)->assertJsonPath('code', 'BOOKING_LIMIT');
+    }
+
+    public function test_client_can_reschedule_own_reservation(): void
+    {
+        $token = $this->loginAs('cliente@demo.test');
+        [$court, $start, $end] = $this->nextAvailableSlot();
+        $created = $this->withToken($token)->postJson('/api/reservations', [
+            'court_id' => $court->id, 'starts_at' => $start->utc()->toIso8601String(),
+            'ends_at' => $end->utc()->toIso8601String(),
+        ])->assertCreated();
+
+        $newStart = $start->addHours(2);
+        $this->withToken($token)->putJson('/api/reservations/'.$created->json('data.id'), [
+            'starts_at' => $newStart->utc()->toIso8601String(),
+            'ends_at' => $newStart->addHour()->utc()->toIso8601String(),
+        ])->assertOk()->assertJsonPath('data.starts_at', $newStart->utc()->format('Y-m-d\\TH:i:s.u\\Z'));
+
+        $this->assertDatabaseHas('audit_events', ['action' => 'reservation.rescheduled', 'entity_id' => $created->json('data.id')]);
+    }
+
     public function test_overlap_and_admin_block_return_409(): void
     {
         $token1 = $this->loginAs('cliente@demo.test');
