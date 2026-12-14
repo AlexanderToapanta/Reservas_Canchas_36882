@@ -44,7 +44,17 @@ class AdminApiTest extends TestCase
     {
         $this->seed();
         Court::firstOrFail()->update(['is_active' => false]);
-        $this->getJson('/api/courts')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/courts')->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    public function test_basketball_courts_are_listed_in_public_catalog(): void
+    {
+        $this->seed();
+        $response = $this->getJson('/api/courts')->assertOk();
+        $basketCourts = collect($response->json('data'))->where('sport', 'basket');
+        $this->assertCount(2, $basketCourts);
+        $this->assertTrue($basketCourts->contains('name', 'Cancha de básquet 1'));
+        $this->assertTrue($basketCourts->contains('name', 'Cancha de básquet 2'));
     }
 
     public function test_tariff_cannot_take_effect_before_today(): void

@@ -16,9 +16,9 @@ class DatabaseFoundationTest extends TestCase
 
         $this->assertDatabaseCount('users', 3);
         $this->assertDatabaseCount('venues', 1);
-        $this->assertDatabaseCount('courts', 2);
-        $this->assertDatabaseCount('operating_hours', 14);
-        $this->assertDatabaseCount('tariffs', 2);
+        $this->assertDatabaseCount('courts', 4);
+        $this->assertDatabaseCount('operating_hours', 28);
+        $this->assertDatabaseCount('tariffs', 4);
         $this->assertDatabaseCount('reservations', 1);
         $this->assertEquals('confirmed', DB::table('reservations')->value('status'));
     }

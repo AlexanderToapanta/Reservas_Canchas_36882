@@ -198,7 +198,11 @@ class ReservationService
                     ->where('starts_at', '<=', $dayEndUtc)
                     ->count();
                 if ($sameDayCount >= 2) {
-                    throw new BookingLimitException('Solo puedes tener 2 reservas por día en la misma cancha.');
+                    throw new BookingLimitException(
+                        'Solo puedes tener 2 reservas por día en la misma cancha.',
+                        'BOOKING_LIMIT',
+                         409
+                    );
                 }
 
                 // Re-comprobar solapes con otras reservas confirmadas dentro de la transacción
@@ -372,8 +376,13 @@ class ReservationService
                 ->where('status', Reservation::STATUS_CONFIRMED)->where('id', '!=', $reservation->id)
                 ->where('starts_at', '>=', $sameDayStart)->where('starts_at', '<=', $sameDayEnd)->count();
             if ($sameDayCount >= 2) {
-                throw new BookingLimitException('Solo puedes tener 2 reservas por día en la misma cancha.');
+                throw new BookingLimitException(
+                    'Solo puedes tener 2 reservas por día en la misma cancha.',
+                    'BOOKING_LIMIT',
+                    409
+                );
             }
+
 
             $overlap = Reservation::where('court_id', $court->id)->where('status', Reservation::STATUS_CONFIRMED)
                 ->where('id', '!=', $reservation->id)->where('starts_at', '<', $endsAtUtc)->where('ends_at', '>', $startsAtUtc)->exists();

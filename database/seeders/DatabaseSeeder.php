@@ -21,8 +21,12 @@ class DatabaseSeeder extends Seeder
             'timezone' => 'America/Guayaquil', 'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        foreach ([['name' => 'Cancha de fútbol 1', 'sport' => 'futbol', 'capacity' => 10, 'price' => 25],
-                  ['name' => 'Cancha de pádel 1', 'sport' => 'padel', 'capacity' => 4, 'price' => 18]] as $data) {
+        foreach ([
+            ['name' => 'Cancha de fútbol 1', 'sport' => 'futbol', 'capacity' => 10, 'price' => 25],
+            ['name' => 'Cancha de pádel 1', 'sport' => 'padel', 'capacity' => 4, 'price' => 18],
+            ['name' => 'Cancha de básquet 1', 'sport' => 'basket', 'capacity' => 10, 'price' => 20],
+            ['name' => 'Cancha de básquet 2', 'sport' => 'basket', 'capacity' => 10, 'price' => 20],
+        ] as $data) {
             $courtId = DB::table('courts')->insertGetId([
                 'venue_id' => $venueId, 'name' => $data['name'], 'sport' => $data['sport'],
                 'capacity' => $data['capacity'], 'is_active' => true,
