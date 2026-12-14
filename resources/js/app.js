@@ -10,16 +10,166 @@ async function request(path,{method='GET',body,auth=true,headers={}}={}){const h
 function escapeHtml(v=''){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 function sportName(s){return ({futbol:'Fútbol',padel:'Pádel',basket:'Básquet'})[s]||s}
-function tariff(c){const t=(c.tariffs||[])[0];return t?`${Number(t.price_per_hour).toFixed(2)} ${t.currency||'USD'}`:'Consultar'}
-function renderCourts(){const q=norm($('#court-search').value.trim());const list=courts.filter(c=>(sport==='all'||c.sport===sport)&&(!q||norm(`${c.name} ${c.sport} ${sportName(c.sport)} ${c.venue?.name} basquet`).includes(q)));grid.innerHTML=list.length?list.map(c=>`<article class="court-card"><div class="court-visual ${escapeHtml(c.sport)}"><span class="sport-label">${escapeHtml(sportName(c.sport))}</span><div class="mini-court"></div></div><div class="court-body"><div class="court-title"><div><h3>${escapeHtml(c.name)}</h3><small>${escapeHtml(c.venue?.name||'Complejo deportivo')}</small></div><div class="price">${escapeHtml(tariff(c))}<small>/ hora</small></div></div><div class="court-meta"><span>♧ ${Number(c.capacity)} personas</span><span>${c.is_active?'Disponible':'No disponible'}</span></div><button class="button button-dark reserve-trigger" data-id="${c.id}" ${!token()?'title="Inicia sesión para reservar"':''}>Ver horarios <span>↗</span></button></div></article>`).join(''):'<div class="empty-state">No encontramos canchas con esos filtros.</div>';grid.querySelectorAll('.reserve-trigger').forEach(b=>b.onclick=()=>{if(!token()){$('#auth-dialog').showModal();return}openBooking(Number(b.dataset.id))})}
-async function loadCourts(){grid.innerHTML='<div class="loading-card">Cargando canchas…</div>';try{courts=(await request('/courts',{auth:false})).data;renderCourts();populateAdmin()}catch(e){grid.innerHTML=`<div class="empty-state">No se pudo cargar el catálogo. ${escapeHtml(e.message)}</div>`}}
-function setAuth(){const p=profile(),isAdmin=p?.role==='admin';$('#account-area').innerHTML=p?`<span class="user-chip">Hola, ${escapeHtml(p.name.split(' ')[0])}</span><button class="button button-outline" id="logout">Cerrar sesión</button>`:'<button class="button button-outline" id="open-login">Ingresar</button><button class="button button-dark" id="open-register">Crear cuenta</button>';$('#open-login')?.addEventListener('click',()=>showAuth('login'));$('#open-register')?.addEventListener('click',()=>showAuth('register'));$('#logout')?.addEventListener('click',()=>{sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(profileKey);setAuth();notify('Sesión cerrada');loadCourts()});$('#bookings-login')?.addEventListener('click',()=>showAuth('login'));$('#my-bookings-link').hidden=isAdmin;$('#mis-reservas').hidden=isAdmin;$('#refresh-bookings').hidden=!p;$('#bookings-login')?.toggleAttribute('hidden',!!p);$('#admin-link').hidden=!isAdmin;$('#administracion').hidden=!isAdmin;if(p){loadBookings();if(isAdmin){loadReport();populateAdmin()}}else{$('#bookings-list').innerHTML='<div class="signin-prompt"><div class="prompt-icon">↗</div><div><strong>Tu próxima jugada, siempre a la vista.</strong><p>Inicia sesión para consultar tus reservas y gestionar tus horarios.</p></div><button class="button button-dark" id="bookings-login">Ingresar para ver mis reservas</button></div>';$('#bookings-login').onclick=()=>showAuth('login')}}
-function showAuth(mode){authMode=mode;$('#auth-error').textContent='';$('#auth-title').textContent=mode==='login'?'Bienvenido de vuelta':'Crea tu cuenta';$('#auth-intro').textContent=mode==='login'?'Ingresa para reservar una cancha y tener tus horarios siempre a mano.':'Regístrate gratis para reservar canchas y consultar tus horarios.';$('#auth-submit').textContent=mode==='login'?'Ingresar y continuar':'Crear mi cuenta';$('#name-field').hidden=mode==='login';$('#confirm-field').hidden=mode==='login';$('#switch-auth').textContent=mode==='login'?'¿Aún no tienes cuenta? Crear una':'¿Ya tienes cuenta? Iniciar sesión';$('#auth-dialog').showModal();setTimeout(()=>$('#auth-form [name=email]').focus(),50)}
-$('#open-login').onclick=()=>showAuth('login');$('#open-register').onclick=()=>showAuth('register');$('#switch-auth').onclick=()=>showAuth(authMode==='login'?'register':'login');
-$('#auth-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),data=Object.fromEntries(f),submit=$('#auth-submit');$('#auth-error').textContent='';submit.disabled=true;submit.textContent=authMode==='login'?'Ingresando…':'Creando cuenta…';try{if(authMode==='register'){await request('/register',{method:'POST',body:{name:data.name,email:data.email,password:data.password,password_confirmation:data.password_confirmation},auth:false});notify('Cuenta creada. Ya puedes iniciar sesión.');showAuth('login');return}const result=await request('/login',{method:'POST',body:{email:data.email,password:data.password},auth:false});sessionStorage.setItem(tokenKey,result.access_token);const me=await request('/me');sessionStorage.setItem(profileKey,JSON.stringify(me));sessionStorage.setItem('cancha.refresh-after-login','1');window.location.reload()}catch(err){$('#auth-error').textContent=err.message;submit.disabled=false;submit.textContent=authMode==='login'?'Ingresar y continuar':'Crear mi cuenta'}};
-document.querySelectorAll('.filter').forEach(b=>b.onclick=()=>{document.querySelector('.filter.active')?.classList.remove('active');b.classList.add('active');sport=b.dataset.sport;renderCourts()});$('#court-search').oninput=renderCourts;
-let editingReservationId=null;
-function openBooking(id,reservation=null){selectedCourt=courts.find(c=>c.id===id);if(!selectedCourt)return;editingReservationId=reservation?.id||null;$('#booking-title').textContent=editingReservationId?'Editar horario':'Elige tu horario';$('#booking-intro').textContent=editingReservationId?'Selecciona una nueva fecha y hora disponible para esta cancha.':'Selecciona una fecha y un horario disponible para reservar.';$('#booking-submit').textContent=editingReservationId?'Guardar nuevo horario':'Confirmar reserva';const date=$('#booking-form [name=date]');date.min=new Date().toISOString().slice(0,10);date.value=reservation?new Date(reservation.starts_at).toLocaleDateString('en-CA'):date.min;$('#booking-form [name=court_id]').value=id;$('#booking-error').textContent='';$('#booking-dialog').showModal();loadSlots()}
+
+const photos = {
+  futbol: ['/images/cancha-futbol.png'],
+  padel: ['/images/cancha-padel.png'],
+  basket: ['/images/cancha-basquet-1.png', '/images/cancha-basquet-2.png'],
+};
+
+// Assign photos to the full catalog so filtering never changes a court's photo.
+function withPhotos(data) {
+  const counts = new Map();
+  return data.map(court => {
+    const index = counts.get(court.sport) ?? 0;
+    counts.set(court.sport, index + 1);
+    const images = photos[court.sport] || [];
+    const photo = images.length ? images[index % images.length] : '/images/portada-cancha.png';
+    return { ...court, photo };
+  });
+}
+
+function tariff(court) {
+  const rate = court.tariffs?.[0];
+  if (!rate) return 'Consultar';
+  const price = Number(rate.price_per_hour);
+  const amount = price.toFixed(Number.isInteger(price) ? 0 : 2);
+  return !rate.currency || rate.currency === 'USD' ? '$' + amount : amount + ' ' + rate.currency;
+}
+
+const cardTemplate = $('#court-card');
+function courtCard(court) {
+  const card = cardTemplate.content.firstElementChild.cloneNode(true);
+  card.querySelector('img').src = court.photo;
+  card.querySelector('h3').textContent = court.name;
+  card.querySelector('.venue').textContent = court.venue?.name || 'Complejo deportivo';
+  const capacity = card.querySelector('.capacity');
+  capacity.textContent = court.capacity + (court.capacity === 1 ? ' persona' : ' personas');
+  card.querySelector('.price strong').textContent = tariff(court);
+  card.querySelector('.price small').hidden = !court.tariffs?.length;
+  const trigger = card.querySelector('.reserve-trigger');
+  trigger.setAttribute('aria-label', 'Ver horarios de ' + court.name);
+  if (!token()) trigger.title = 'Inicia sesión para reservar';
+  trigger.onclick = () => token() ? openBooking(court.id) : showAuth('login');
+  return card;
+}
+
+function renderCourts() {
+  const query = norm($('#court-search').value.trim());
+  const list = courts.filter(court => {
+    if (sport !== 'all' && court.sport !== sport) return false;
+    const terms = [court.name, court.sport, sportName(court.sport), court.venue?.name, court.venue?.address];
+    return norm(terms.join(' ')).includes(query);
+  });
+  if (list.length) {
+    grid.replaceChildren(...list.map(courtCard));
+  } else {
+    grid.innerHTML = '<p class="empty-state">No hay canchas que coincidan con tu búsqueda.</p>';
+  }
+}
+
+async function loadCourts() {
+  grid.innerHTML = '<div class="loading-card">Cargando canchas…</div>';
+  try {
+    const { data } = await request('/courts', { auth: false });
+    courts = withPhotos(data);
+    renderCourts();
+    populateAdmin();
+  } catch (error) {
+    grid.innerHTML = `<div class="empty-state">No se pudo cargar el catálogo. ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+const filters = document.querySelectorAll('.filters button');
+filters.forEach(button => {
+  button.onclick = () => {
+    filters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    sport = button.dataset.sport;
+    renderCourts();
+  };
+});
+$('#court-search').oninput = renderCourts;
+
+function markSection() {
+  const links = document.querySelectorAll('.topbar nav a');
+  const active = Array.from(links).find(link => !link.hidden && link.hash === location.hash) || links[0];
+  links.forEach(link => link.removeAttribute('aria-current'));
+  active.setAttribute('aria-current', 'location');
+}
+window.addEventListener('hashchange', markSection);
+
+function setAuth() {
+  const user = profile();
+  const isAdmin = user?.role === 'admin';
+  $('#open-login').hidden = $('#open-register').hidden = !!user;
+  $('.user-chip').hidden = $('#logout').hidden = !user;
+  $('.user-chip').textContent = user?.name.split(' ')[0] || '';
+  $('#my-bookings-link').hidden = $('#mis-reservas').hidden = isAdmin;
+  $('.signin-prompt').hidden = !!user;
+  $('#refresh-bookings').hidden = $('#bookings-list').hidden = !user;
+  $('#admin-link').hidden = $('#administracion').hidden = !isAdmin;
+  markSection();
+  if (isAdmin) loadReport();
+  else if (user) loadBookings();
+  else $('#bookings-list').replaceChildren();
+}
+
+$('#logout').onclick = () => {
+  sessionStorage.removeItem(tokenKey);
+  sessionStorage.removeItem(profileKey);
+  setAuth();
+  notify('Sesión cerrada');
+  loadCourts();
+};
+
+function showAuth(mode) {
+  authMode = mode;
+  const login = mode === 'login';
+  const fields = $('#auth-form').elements;
+  $('#auth-error').textContent = '';
+  $('#auth-title').textContent = login ? 'Iniciar sesión' : 'Crear cuenta';
+  $('#auth-intro').textContent = login
+    ? 'Ingresa para reservar o cambiar tus horarios.'
+    : 'Usa una contraseña de al menos 10 caracteres con letras y números.';
+  $('#auth-submit').textContent = login ? 'Ingresar' : 'Crear mi cuenta';
+  $('#auth-submit').disabled = false;
+  $('#name-field').hidden = $('#confirm-field').hidden = login;
+  fields.namedItem('name').disabled = fields.password_confirmation.disabled = login;
+  fields.namedItem('name').required = fields.password_confirmation.required = !login;
+  fields.password.autocomplete = login ? 'current-password' : 'new-password';
+  $('.switch-mode span').textContent = login ? '¿Aún no tienes cuenta?' : '¿Ya tienes cuenta?';
+  $('#switch-auth').textContent = login ? 'Crear cuenta' : 'Iniciar sesión';
+  const dialog = $('#auth-dialog');
+  if (!dialog.open) dialog.showModal();
+  (login ? fields.email : fields.namedItem('name')).focus();
+}
+
+$('#open-login').onclick = $('#bookings-login').onclick = () => showAuth('login');
+$('#open-register').onclick = () => showAuth('register');
+$('#switch-auth').onclick = () => showAuth(authMode === 'login' ? 'register' : 'login');
+
+$('#auth-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),data=Object.fromEntries(f),submit=$('#auth-submit');$('#auth-error').textContent='';submit.disabled=true;submit.textContent=authMode==='login'?'Ingresando…':'Creando cuenta…';try{if(authMode==='register'){await request('/register',{method:'POST',body:{name:data.name,email:data.email,password:data.password,password_confirmation:data.password_confirmation},auth:false});notify('Cuenta creada. Ya puedes iniciar sesión.');showAuth('login');return}const result=await request('/login',{method:'POST',body:{email:data.email,password:data.password},auth:false});sessionStorage.setItem(tokenKey,result.access_token);const me=await request('/me');sessionStorage.setItem(profileKey,JSON.stringify(me));sessionStorage.setItem('cancha.refresh-after-login','1');window.location.reload()}catch(err){$('#auth-error').textContent=err.message;submit.disabled=false;submit.textContent=authMode==='login'?'Ingresar':'Crear mi cuenta'}};
+
+let editingReservationId = null;
+
+function openBooking(id, reservation = null) {
+  selectedCourt = courts.find(court => court.id === id);
+  if (!selectedCourt) return;
+  editingReservationId = reservation?.id || null;
+  $('#booking-title').textContent = editingReservationId ? 'Editar horario' : 'Elige tu horario';
+  $('.booking-court img').src = selectedCourt.photo;
+  $('#booking-court-name').textContent = selectedCourt.name;
+  $('#booking-intro').textContent = selectedCourt.venue?.name || 'Complejo deportivo';
+  $('#booking-submit').textContent = editingReservationId ? 'Guardar nuevo horario' : 'Confirmar reserva';
+  const fields = $('#booking-form').elements;
+  fields.date.min = new Date().toISOString().slice(0, 10);
+  fields.date.value = reservation ? new Date(reservation.starts_at).toLocaleDateString('en-CA') : fields.date.min;
+  fields.court_id.value = id;
+  $('#booking-error').textContent = '';
+  $('#booking-dialog').showModal();
+  loadSlots();
+}
+
 async function loadSlots(){const f=$('#booking-form'),date=f.elements.date.value,sel=f.elements.slot;sel.innerHTML='<option>Cargando horarios…</option>';try{const result=await request(`/courts/${selectedCourt.id}/availability?date=${encodeURIComponent(date)}`,{auth:false});sel.innerHTML=result.slots.length?result.slots.map(s=>`<option value="${escapeHtml(s.starts_at_utc)}|${escapeHtml(s.ends_at_utc)}">${new Date(s.starts_at_local).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})} · $${Number(s.price).toFixed(2)}</option>`).join(''):'<option value="">No hay horarios disponibles</option>'}catch(e){sel.innerHTML='<option value="">No se pudo consultar</option>';$('#booking-error').textContent=e.message}}
 $('#booking-form').elements.date.onchange=loadSlots;
 $('#booking-form').onsubmit=async e=>{e.preventDefault();const [starts_at,ends_at]=e.currentTarget.elements.slot.value.split('|'),isEditing=Boolean(editingReservationId);if(!starts_at){$('#booking-error').textContent='Selecciona una franja disponible.';return}try{const r=isEditing?await request(`/reservations/${editingReservationId}`,{method:'PUT',body:{starts_at,ends_at}}):await request('/reservations',{method:'POST',body:{court_id:Number(e.currentTarget.elements.court_id.value),starts_at,ends_at},headers:{'Idempotency-Key':crypto.randomUUID()}});$('#booking-dialog').close();editingReservationId=null;notify(isEditing?'Horario de reserva actualizado':`Reserva confirmada · ${r.data.code}`);loadCourts();loadBookings()}catch(err){$('#booking-error').textContent=err.message;notify(err.message,true)}};
